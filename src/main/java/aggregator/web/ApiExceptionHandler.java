@@ -14,8 +14,7 @@ import java.util.Map;
 public class ApiExceptionHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<Map<String, String>> handleMalformedRequest(
-            HttpMessageNotReadableException exception) {
+    public ResponseEntity<Map<String, String>> handleMalformedRequest() {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(Map.of("error", "Некорректный JSON в теле запроса"));
     }

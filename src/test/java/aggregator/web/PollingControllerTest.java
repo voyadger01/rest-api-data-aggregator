@@ -5,6 +5,7 @@ import aggregator.polling.PollingScheduler;
 import aggregator.polling.PollingStartRequest;
 import aggregator.polling.PollingStatus;
 import com.fasterxml.jackson.databind.node.TextNode;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -163,6 +164,7 @@ class PollingControllerTest {
         var response = handler.handleIOException(new IOException());
 
         assertEquals(500, response.getStatusCode().value());
+        Assertions.assertNotNull(response.getBody());
         assertEquals("Ошибка чтения файла", response.getBody().get("error"));
     }
 

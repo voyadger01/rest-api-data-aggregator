@@ -41,7 +41,7 @@ class PollingSchedulerTest {
         ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(4);
         CountDownLatch saved = new CountDownLatch(2);
         when(aggregator.collect(anyList(), anyMap())).thenReturn(List.of(record("weather")));
-        doAnswer(invocation -> {
+        doAnswer(_ -> {
             saved.countDown();
             return null;
         }).when(storage).save(anyList(), any(Path.class), anyBoolean());
@@ -221,7 +221,7 @@ class PollingSchedulerTest {
         ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1);
         CountDownLatch twoRuns = new CountDownLatch(2);
         List<Long> starts = Collections.synchronizedList(new ArrayList<>());
-        when(aggregator.collect(anyList(), anyMap())).thenAnswer(invocation -> {
+        when(aggregator.collect(anyList(), anyMap())).thenAnswer(_ -> {
             starts.add(System.nanoTime());
             twoRuns.countDown();
             return List.of(record("weather"));
@@ -257,7 +257,7 @@ class PollingSchedulerTest {
         CountDownLatch releaseTask = new CountDownLatch(1);
         CountDownLatch stopStarted = new CountDownLatch(1);
         CountDownLatch stopFinished = new CountDownLatch(1);
-        when(aggregator.collect(anyList(), anyMap())).thenAnswer(invocation -> {
+        when(aggregator.collect(anyList(), anyMap())).thenAnswer(_ -> {
             taskStarted.countDown();
             assertTrue(releaseTask.await(5, TimeUnit.SECONDS));
             return List.of(record("weather"));
@@ -305,13 +305,13 @@ class PollingSchedulerTest {
         ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1);
         AtomicInteger attempts = new AtomicInteger();
         CountDownLatch successfulSave = new CountDownLatch(1);
-        when(aggregator.collect(anyList(), anyMap())).thenAnswer(invocation -> {
+        when(aggregator.collect(anyList(), anyMap())).thenAnswer(_ -> {
             if (attempts.incrementAndGet() == 1) {
                 throw new IOException("temporary failure");
             }
             return List.of(record("weather"));
         });
-        doAnswer(invocation -> {
+        doAnswer(_ -> {
             successfulSave.countDown();
             return null;
         }).when(storage).save(anyList(), any(Path.class), anyBoolean());
@@ -418,7 +418,7 @@ class PollingSchedulerTest {
         ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1);
         CountDownLatch saved = new CountDownLatch(1);
         when(aggregator.collect(anyList(), anyMap())).thenReturn(List.of(record("weather")));
-        doAnswer(invocation -> {
+        doAnswer(_ -> {
             saved.countDown();
             return null;
         }).when(storage).save(anyList(), any(Path.class), anyBoolean());
@@ -470,12 +470,6 @@ class PollingSchedulerTest {
             ScheduledThreadPoolExecutor executor
     ) {
         return new PollingScheduler(aggregator, Map.of("json", storage, "csv", mock(DataStorage.class)), properties, executor);
-    }
-
-    private Map<String, String> nullValueParameter() {
-        Map<String, String> parameters = new HashMap<>();
-        parameters.put("city", null);
-        return parameters;
     }
 
     private ApiRecord record(String source) {
