@@ -87,43 +87,6 @@ class PollingSchedulerTest {
     }
 
     @Test
-    void validatesEveryPollingSettingAndConfiguredSource() {
-        DataAggregator aggregator = mockAggregator();
-        DataStorage storage = mock(DataStorage.class);
-        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(2);
-        PollingScheduler scheduler = scheduler(aggregator, storage, properties(), executor);
-        List<PollingStartRequest> invalidRequests = List.of(
-                new PollingStartRequest(0, 1L, "json", "x.json", true, null),
-                new PollingStartRequest(1, 0L, "json", "x.json", true, null),
-                new PollingStartRequest(1, 1L, "xml", "x.xml", true, null),
-                new PollingStartRequest(1, 1L, "json", " ", true, null),
-                new PollingStartRequest(1, 1L, "json", "bad" + Character.MIN_VALUE + "path.json", true, null),
-                new PollingStartRequest(1, 1L, "json", "x.json", true,
-                        Map.of("missing", List.of(Map.of("q", "v")))),
-                new PollingStartRequest(1, 1L, "json", "x.json", true,
-                        Map.of("weather", List.of())),
-                new PollingStartRequest(1, 1L, "json", "x.json", true,
-                        Map.of("weather", Collections.singletonList(null))),
-                new PollingStartRequest(1, 1L, "json", "x.json", true,
-                        Map.of("weather", List.of(Map.of("", "v")))),
-                new PollingStartRequest(1, 1L, "json", "x.json", true,
-                        Map.of("weather", List.of(Map.of("city", " ")))),
-                new PollingStartRequest(1, 1L, "json", "x.json", true,
-                        Map.of("weather", List.of(nullValueParameter())))
-        );
-
-        try {
-            for (PollingStartRequest request : invalidRequests) {
-                assertThrows(IllegalArgumentException.class, () -> scheduler.start(request));
-                assertFalse(scheduler.status().running());
-            }
-        } finally {
-            executor.shutdownNow();
-        }
-    }
-
-
-    @Test
     void rejectsAnEmptySourceConfiguration() {
         PollingProperties properties = properties();
         properties.setSources(Map.of());

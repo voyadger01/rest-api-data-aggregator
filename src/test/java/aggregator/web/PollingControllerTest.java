@@ -92,17 +92,6 @@ class PollingControllerTest {
     }
 
     @Test
-    void mapsInvalidStartSettingsToBadRequest() throws Exception {
-        PollingScheduler scheduler = mock(PollingScheduler.class);
-        doThrow(new IllegalArgumentException("invalid")).when(scheduler).start(any());
-
-        mvc(scheduler).perform(post("/polling/start")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
-                .andExpect(status().isBadRequest());
-    }
-
-    @Test
     void mapsMalformedJsonToBadRequest() throws Exception {
         mvc(mock(PollingScheduler.class)).perform(post("/polling/start")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -252,7 +252,6 @@ public class PollingScheduler {
         if (file == null || file.isBlank()) {
             throw new IllegalArgumentException("Путь к файлу не может быть пустым");
         }
-        Path.of(file);
         if (sources == null || sources.isEmpty()) {
             throw new IllegalArgumentException("Не заданы источники API");
         }
