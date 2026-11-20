@@ -12,7 +12,6 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -162,7 +161,7 @@ class PollingSchedulerTest {
         AtomicInteger active = new AtomicInteger();
         AtomicInteger maximumActive = new AtomicInteger();
         List<Boolean> appendValues = Collections.synchronizedList(new ArrayList<>());
-        when(aggregator.collect(anyList(), anyMap())).thenAnswer(invocation -> {
+        when(aggregator.collect(anyList(), anyMap())).thenAnswer(_ -> {
             int current = active.incrementAndGet();
             maximumActive.accumulateAndGet(current, Math::max);
             firstWaveStarted.countDown();
