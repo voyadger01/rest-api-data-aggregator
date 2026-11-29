@@ -1,350 +1,159 @@
 package aggregator.storage;
 
 import aggregator.model.ApiRecord;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.NullNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.databind.node.TextNode;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVPrinter;
+import org.apache.commons.csv.CSVRecord;
+import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.Objects;
+import java.util.concurrent.locks.Lock;
 
+@Component
 public class CsvStorage implements DataStorage {
-    private static final List<String> FIXED_COLUMNS = List.of("id", "source", "timestamp");
+    private static final List<String> HEADERS = List.of("source", "timestamp", "parameters", "payload");
+    private static final CSVFormat CSV_FORMAT = CSVFormat.RFC4180;
+
     private final ObjectMapper mapper;
 
     public CsvStorage(ObjectMapper mapper) {
-        this.mapper = mapper;
+        this.mapper = Objects.requireNonNull(mapper, "mapper must not be null");
     }
 
+    /** Возвращает ключ формата, по которому регистрируется хранилище. */
     @Override
-    public synchronized void save(List<ApiRecord> records, Path path, boolean append) throws IOException {
-        List<ApiRecord> allRecords = new ArrayList<>();
-        if (append && Files.exists(path) && Files.size(path) > 0) {
-            allRecords.addAll(load(path));
-        }
-        allRecords.addAll(records);
+    public String format() {
+        return "csv";
+    }
 
-        Path parent = path.toAbsolutePath().getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
-        }
+    /** Сохраняет записи в файл с учётом выбранного режима записи. */
+    @Override
+    public void save(List<ApiRecord> records, Path path, WriteMode mode) throws IOException {
+        Objects.requireNonNull(records, "records must not be null");
+        Objects.requireNonNull(mode, "mode must not be null");
 
-        List<Map<String, CsvValue>> rows = new ArrayList<>();
-        Set<String> columns = new LinkedHashSet<>(FIXED_COLUMNS);
-
-        for (ApiRecord record : allRecords) {
-            Map<String, CsvValue> row = createRow(record);
-            rows.add(row);
-            columns.addAll(row.keySet());
-        }
-
-        List<String> header = new ArrayList<>(columns);
-        StringBuilder content = new StringBuilder();
-        content.append(String.join(",", header)).append("\r\n");
-
-        for (Map<String, CsvValue> row : rows) {
-            for (int i = 0; i < header.size(); i++) {
-                if (i > 0) {
-                    content.append(',');
-                }
-                CsvValue value = row.getOrDefault(header.get(i), new CsvValue("", false));
-                content.append(escape(value));
+        Lock lock = StorageFileLocks.lockFor(path).writeLock();
+        lock.lock();
+        try {
+            List<ApiRecord> allRecords = new ArrayList<>();
+            if (mode == WriteMode.APPEND && Files.exists(StorageFileLocks.normalize(path))
+                    && Files.size(StorageFileLocks.normalize(path)) > 0) {
+                allRecords.addAll(loadWithoutLock(path));
             }
-            content.append("\r\n");
-        }
+            allRecords.addAll(records);
 
-        Files.writeString(path, content, StandardCharsets.UTF_8);
+            StorageFileLocks.writeAtomically(path, temporaryFile -> writeRecords(temporaryFile, allRecords));
+        } finally {
+            lock.unlock();
+        }
     }
 
+    /** Загружает записи из указанного файла. */
     @Override
-    public synchronized List<ApiRecord> load(Path path) throws IOException {
-        if (!Files.exists(path)) {
+    public List<ApiRecord> load(Path path) throws IOException {
+        Lock lock = StorageFileLocks.lockFor(path).readLock();
+        lock.lock();
+        try {
+            return loadWithoutLock(path);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Записывает записи в CSV-файл по единой схеме столбцов. */
+    private void writeRecords(Path path, List<ApiRecord> records) throws IOException {
+        try (Writer writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8);
+             CSVPrinter printer = new CSVPrinter(writer, CSV_FORMAT)) {
+            printer.printRecord(HEADERS);
+            for (ApiRecord record : records) {
+                printer.printRecord(
+                        record.source(),
+                        record.fetchedAt().toString(),
+                        mapper.writeValueAsString(record.parameters()),
+                        mapper.writeValueAsString(record.payload())
+                );
+            }
+        }
+    }
+
+    /** Загружает данные из файла без повторного захвата блокировки. */
+    private List<ApiRecord> loadWithoutLock(Path path) throws IOException {
+        Path normalizedPath = StorageFileLocks.normalize(path);
+        if (!Files.exists(normalizedPath)) {
             throw new IOException("Файл не найден: " + path);
         }
-
-        String content = Files.readString(path, StandardCharsets.UTF_8);
-        if (content.isBlank()) {
+        if (Files.size(normalizedPath) == 0) {
             return List.of();
-        }
-
-        List<List<CsvCell>> csvRows = parseCsv(content);
-        if (csvRows.isEmpty()) {
-            return List.of();
-        }
-
-        List<String> header = csvRows.getFirst().stream().map(CsvCell::value).toList();
-        if (header.size() < FIXED_COLUMNS.size()
-                || !header.subList(0, FIXED_COLUMNS.size()).equals(FIXED_COLUMNS)) {
-            throw new IOException("Некорректный заголовок CSV-файла: " + path);
         }
 
         List<ApiRecord> records = new ArrayList<>();
-        for (int rowIndex = 1; rowIndex < csvRows.size(); rowIndex++) {
-            List<CsvCell> row = csvRows.get(rowIndex);
-            if (row.size() != header.size()) {
-                throw new IOException("Некорректная строка CSV: " + (rowIndex + 1));
+        try (Reader reader = Files.newBufferedReader(normalizedPath, StandardCharsets.UTF_8);
+             CSVParser parser = CSV_FORMAT.parse(reader)) {
+            var iterator = parser.iterator();
+            if (!iterator.hasNext()) {
+                return List.of();
             }
+            validateHeader(iterator.next(), path);
 
-            JsonNode data = createDataRoot(header, row);
-            Map<String, String> parameters = new LinkedHashMap<>();
-            for (int columnIndex = FIXED_COLUMNS.size(); columnIndex < header.size(); columnIndex++) {
-                String column = header.get(columnIndex);
-                CsvCell cell = row.get(columnIndex);
-                if (column.startsWith("data.")) {
-                    if (hasValue(cell)) {
-                        insertValue(data, column.substring("data.".length()).split("\\."), parseValue(cell));
-                    }
-                } else if (column.startsWith("parameters.") && hasValue(cell)) {
-                    parameters.put(column.substring("parameters.".length()), cell.value());
+            while (iterator.hasNext()) {
+                CSVRecord row = iterator.next();
+                if (row.size() != HEADERS.size()) {
+                    throw new IOException("Некорректное количество столбцов CSV в записи " + row.getRecordNumber());
                 }
+                records.add(toApiRecord(row));
             }
-
-            Instant fetchedAt;
-            try {
-                fetchedAt = Instant.parse(row.get(2).value());
-            } catch (DateTimeParseException exception) {
-                throw new IOException("Некорректная временная метка CSV в строке " + (rowIndex + 1), exception);
-            }
-            records.add(new ApiRecord(
-                    row.get(1).value(),
-                    fetchedAt,
-                    Map.copyOf(parameters),
-                    data
-            ));
+        } catch (UncheckedIOException exception) {
+            throw exception.getCause();
+        } catch (IllegalStateException exception) {
+            throw new IOException("Не удалось разобрать CSV-файл: " + path, exception);
         }
-        return records;
+        return List.copyOf(records);
     }
 
-    private Map<String, CsvValue> createRow(ApiRecord record) {
-        Map<String, CsvValue> row = new LinkedHashMap<>();
-        row.put("id", new CsvValue(createId(record), false));
-        row.put("source", new CsvValue(record.source(), true));
-        row.put("timestamp", new CsvValue(record.fetchedAt().toString(), true));
-        flatten(record.node(), "data", row);
-        record.parameters().forEach((key, value) -> row.put("parameters." + key, new CsvValue(value, true)));
-        return row;
-    }
-
-    private String createId(ApiRecord record) {
-        String value = record.source() + "|" + record.fetchedAt();
-        UUID uuid = UUID.nameUUIDFromBytes(value.getBytes(StandardCharsets.UTF_8));
-        return Long.toUnsignedString(uuid.getMostSignificantBits());
-    }
-
-    private void flatten(JsonNode node, String path, Map<String, CsvValue> row) {
-        if (node.isObject()) {
-            if (node.isEmpty()) {
-                row.put(path, new CsvValue("{}", false));
-                return;
-            }
-            node.fields().forEachRemaining(entry -> flatten(entry.getValue(), path + "." + entry.getKey(), row));
-            return;
+    /** Проверяет соответствие заголовка CSV ожидаемой схеме. */
+    private void validateHeader(CSVRecord header, Path path) throws IOException {
+        if (header.size() != HEADERS.size()) {
+            throw new IOException("Некорректный заголовок CSV-файла: " + path);
         }
-
-        if (node.isArray()) {
-            if (node.isEmpty()) {
-                row.put(path, new CsvValue("[]", false));
-                return;
-            }
-            for (int i = 0; i < node.size(); i++) {
-                flatten(node.get(i), path + "." + i, row);
-            }
-            return;
-        }
-
-        row.put(path, new CsvValue(node.isNull() ? "null" : node.asText(), node.isTextual()));
-    }
-
-    private String escape(CsvValue cell) {
-        String value = cell.value();
-        if (cell.text() || value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r")) {
-            return "\"" + value.replace("\"", "\"\"") + "\"";
-        }
-        return value;
-    }
-
-    private List<List<CsvCell>> parseCsv(String content) throws IOException {
-        List<List<CsvCell>> rows = new ArrayList<>();
-        List<CsvCell> row = new ArrayList<>();
-        StringBuilder value = new StringBuilder();
-        boolean quoted = false;
-        boolean wasQuoted = false;
-        boolean closedQuote = false;
-
-        for (int i = 0; i < content.length(); i++) {
-            char current = content.charAt(i);
-
-            if (quoted) {
-                if (current == '"') {
-                    if (i + 1 < content.length() && content.charAt(i + 1) == '"') {
-                        value.append('"');
-                        i++;
-                    } else {
-                        quoted = false;
-                        closedQuote = true;
-                    }
-                } else {
-                    value.append(current);
-                }
-                continue;
-            }
-
-            if (closedQuote && current != ',' && current != '\n' && current != '\r') {
-                throw new IOException("Некорректное экранирование CSV");
-            }
-            if (current == '"') {
-                if (!value.isEmpty() || wasQuoted) {
-                    throw new IOException("Некорректное экранирование CSV");
-                }
-                quoted = true;
-                wasQuoted = true;
-            } else if (current == ',') {
-                row.add(new CsvCell(value.toString(), wasQuoted));
-                value.setLength(0);
-                wasQuoted = false;
-                closedQuote = false;
-            } else if (current == '\n' || current == '\r') {
-                row.add(new CsvCell(value.toString(), wasQuoted));
-                value.setLength(0);
-                rows.add(row);
-                row = new ArrayList<>();
-                wasQuoted = false;
-                closedQuote = false;
-                if (current == '\r' && i + 1 < content.length() && content.charAt(i + 1) == '\n') {
-                    i++;
-                }
-            } else {
-                value.append(current);
-            }
-        }
-
-        if (quoted) {
-            throw new IOException("Незакрытая кавычка в CSV");
-        }
-        if (!row.isEmpty() || !value.isEmpty() || wasQuoted) {
-            row.add(new CsvCell(value.toString(), wasQuoted));
-            rows.add(row);
-        }
-        return rows;
-    }
-
-    private JsonNode parseValue(CsvCell cell) throws IOException {
-        String value = cell.value();
-        if (cell.quoted()) {
-            return TextNode.valueOf(value);
-        }
-        switch (value) {
-            case "null" -> {
-                return NullNode.instance;
-            }
-            case "true" -> {
-                return mapper.getNodeFactory().booleanNode(true);
-            }
-            case "false" -> {
-                return mapper.getNodeFactory().booleanNode(false);
-            }
-        }
-        if (value.equals("{}") || value.equals("[]") || value.matches("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")) {
-            return mapper.readTree(value);
-        }
-        return TextNode.valueOf(value);
-    }
-
-    private JsonNode createDataRoot(List<String> header, List<CsvCell> row) throws IOException {
-        for (int i = FIXED_COLUMNS.size(); i < header.size(); i++) {
-            String column = header.get(i);
-            CsvCell cell = row.get(i);
-            if (column.equals("data") && hasValue(cell)) {
-                return parseValue(cell);
-            }
-            if (column.startsWith("data.") && hasValue(cell)) {
-                String firstSegment = column.substring("data.".length()).split("\\.")[0];
-                if (isIndex(firstSegment)) {
-                    return mapper.createArrayNode();
-                }
-            }
-        }
-        return mapper.createObjectNode();
-    }
-
-    private void insertValue(JsonNode root, String[] path, JsonNode value) throws IOException {
-        JsonNode current = root;
-
-        for (int i = 0; i < path.length; i++) {
-            boolean last = i == path.length - 1;
-            String segment = path[i];
-            String next = last ? "" : path[i + 1];
-
-            if (current.isObject()) {
-                ObjectNode object = (ObjectNode) current;
-                if (last) {
-                    object.set(segment, value);
-                } else {
-                    JsonNode child = object.get(segment);
-                    if (child == null) {
-                        child = isIndex(next) ? mapper.createArrayNode() : mapper.createObjectNode();
-                        object.set(segment, child);
-                    }
-                    current = child;
-                }
-            } else if (current.isArray()) {
-                if (!isIndex(segment)) {
-                    throw new IOException("Некорректный индекс массива в CSV: " + segment);
-                }
-                ArrayNode array = (ArrayNode) current;
-                int index = Integer.parseInt(segment);
-                while (array.size() <= index) {
-                    array.add(NullNode.instance);
-                }
-                if (last) {
-                    array.set(index, value);
-                } else {
-                    JsonNode child = array.get(index);
-                    if (child.isNull()) {
-                        child = isIndex(next) ? mapper.createArrayNode() : mapper.createObjectNode();
-                        array.set(index, child);
-                    }
-                    current = child;
-                }
-            } else {
-                throw new IOException("Некорректная структура пути CSV");
+        for (int i = 0; i < HEADERS.size(); i++) {
+            if (!HEADERS.get(i).equals(header.get(i))) {
+                throw new IOException("Некорректный заголовок CSV-файла: " + path);
             }
         }
     }
 
-    private boolean hasValue(CsvCell cell) {
-        return !cell.value().isEmpty() || cell.quoted();
-    }
-
-    private boolean isIndex(String value) {
-        if (!value.matches("[0-9]+")) {
-            return false;
-        }
+    /** Преобразует строку CSV в единую модель записи API. */
+    private ApiRecord toApiRecord(CSVRecord row) throws IOException {
         try {
-            Integer.parseInt(value);
-            return true;
-        } catch (NumberFormatException exception) {
-            return false;
+            String source = row.get(0);
+            Instant fetchedAt = Instant.parse(row.get(1));
+            Map<String, String> parameters = mapper.readValue(
+                    row.get(2), new TypeReference<Map<String, String>>() { }
+            );
+            JsonNode payload = mapper.readTree(row.get(3));
+            if (parameters == null || payload == null) {
+                throw new IOException("CSV-запись содержит пустое поле parameters или payload");
+            }
+            return new ApiRecord(source, fetchedAt, parameters, payload);
+        } catch (DateTimeParseException | JsonProcessingException exception) {
+            throw new IOException("Некорректные данные CSV в записи " + row.getRecordNumber(), exception);
         }
-    }
-
-    private record CsvValue(String value, boolean text) {
-    }
-
-    private record CsvCell(String value, boolean quoted) {
     }
 }

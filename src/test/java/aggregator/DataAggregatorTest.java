@@ -1,6 +1,6 @@
 package aggregator;
 
-import aggregator.http.HttpClientService;
+import aggregator.http.HttpTransport;
 import aggregator.model.ApiRecord;
 import aggregator.source.ApiSource;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -25,10 +25,11 @@ import static org.mockito.Mockito.when;
 class DataAggregatorTest {
     private final ObjectMapper mapper = new ObjectMapper();
 
+    /** Проверяет объединение параметров по умолчанию с переопределениями и разбор ответа API. */
     @Test
     void combinesDefaultAndCustomParametersAndMapsResponse() throws Exception {
         ApiSource source = source("sample", Map.of("limit", "5", "city", "Tirana"), "data");
-        HttpClientService client = mock(HttpClientService.class);
+        HttpTransport client = mock(HttpTransport.class);
         when(client.get(any(URI.class))).thenReturn("{\"data\":{\"items\":[1,2,3]}}");
         DataAggregator aggregator = new DataAggregator(Map.of("sample", source), client, mapper);
 
@@ -41,18 +42,19 @@ class DataAggregatorTest {
         assertEquals("sample", records.getFirst().source());
         assertEquals("Paris", records.getFirst().parameters().get("city"));
         assertEquals("5", records.getFirst().parameters().get("limit"));
-        assertEquals(3, records.getFirst().node().path("items").size());
+        assertEquals(3, records.getFirst().payload().path("items").size());
         ArgumentCaptor<URI> uriCaptor = ArgumentCaptor.forClass(URI.class);
         verify(client).get(uriCaptor.capture());
         assertTrue(uriCaptor.getValue().toString().contains("limit=5"));
         assertTrue(uriCaptor.getValue().toString().contains("city=Paris"));
     }
 
+    /** Проверяет сбор данных из нескольких источников и сортировку их имён. */
     @Test
     void collectsMultipleSourcesAndSortsSourceNames() throws Exception {
         ApiSource first = source("zeta", Map.of(), "first");
         ApiSource second = source("alpha", Map.of(), "second");
-        HttpClientService client = mock(HttpClientService.class);
+        HttpTransport client = mock(HttpTransport.class);
         when(client.get(any(URI.class))).thenReturn("{\"first\":1}", "{\"second\":2}");
         DataAggregator aggregator = new DataAggregator(Map.of("zeta", first, "alpha", second), client, mapper);
 
@@ -60,14 +62,15 @@ class DataAggregatorTest {
 
         assertEquals(List.of("alpha", "zeta"), aggregator.sourceNames());
         assertEquals(List.of("zeta", "alpha"), records.stream().map(ApiRecord::source).toList());
-        assertEquals(1, records.getFirst().node().asInt());
-        assertEquals(2, records.get(1).node().asInt());
+        assertEquals(1, records.getFirst().payload().asInt());
+        assertEquals(2, records.get(1).payload().asInt());
         verify(client, org.mockito.Mockito.times(2)).get(any(URI.class));
     }
 
+    /** Проверяет отклонение неизвестного источника до выполнения HTTP-запроса. */
     @Test
     void rejectsUnknownSourceBeforeMakingHttpRequest() throws IOException, InterruptedException {
-        HttpClientService client = mock(HttpClientService.class);
+        HttpTransport client = mock(HttpTransport.class);
         DataAggregator aggregator = new DataAggregator(Map.of("sample", source("sample", Map.of(), "data")), client, mapper);
 
         IllegalArgumentException exception = assertThrows(
@@ -79,20 +82,21 @@ class DataAggregatorTest {
         verify(client, never()).get(any(URI.class));
     }
 
+    /** Проверяет обработку некорректного JSON в ответе API. */
     @Test
     void propagatesInvalidJsonFromApiResponse() throws Exception {
-        HttpClientService client = mock(HttpClientService.class);
+        HttpTransport client = mock(HttpTransport.class);
         when(client.get(any(URI.class))).thenReturn("{invalid-json");
         DataAggregator aggregator = new DataAggregator(Map.of("sample", source("sample", Map.of(), "data")), client, mapper);
 
         assertThrows(IOException.class, () -> aggregator.collect(List.of("sample"), Map.of()));
     }
 
-
+    /** Проверяет использование параметров источника по умолчанию при отсутствии переопределений. */
     @Test
     void usesDefaultParametersWhenOverridesAreNull() throws Exception {
         ApiSource source = source("sample", Map.of("limit", "5"), "data");
-        HttpClientService client = mock(HttpClientService.class);
+        HttpTransport client = mock(HttpTransport.class);
         when(client.get(any(URI.class))).thenReturn("{\"data\":{\"value\":1}}");
         DataAggregator aggregator = new DataAggregator(Map.of("sample", source), client, mapper);
 
@@ -102,43 +106,50 @@ class DataAggregatorTest {
         verify(client).get(URI.create("https://example.test/sample?limit=5"));
     }
 
+    /** Проверяет отклонение null вместо списка источников. */
     @Test
     void rejectsNullSourceList() {
         DataAggregator aggregator = new DataAggregator(
                 Map.of("sample", source("sample", Map.of(), "data")),
-                mock(HttpClientService.class),
+                mock(HttpTransport.class),
                 mapper
         );
 
         assertThrows(NullPointerException.class, () -> aggregator.collect(null, Map.of()));
     }
 
+    /** Проверяет возврат пустого результата при отсутствии выбранных источников. */
     @Test
     void returnsAnEmptyCollectionWhenNoSourcesAreRequested() throws Exception {
-        HttpClientService client = mock(HttpClientService.class);
+        HttpTransport client = mock(HttpTransport.class);
         DataAggregator aggregator = new DataAggregator(Map.of("sample", source("sample", Map.of(), "data")), client, mapper);
 
         assertTrue(aggregator.collect(List.of(), Map.of()).isEmpty());
         verify(client, never()).get(any(URI.class));
     }
 
+    /** Создаёт тестовую реализацию источника API. */
     private ApiSource source(String name, Map<String, String> defaults, String responseField) {
         return new ApiSource() {
+            /** Возвращает уникальное имя источника API. */
             @Override
             public String name() {
                 return name;
             }
 
+            /** Возвращает базовый URL внешнего API. */
             @Override
             public String baseUrl() {
                 return "https://example.test/" + name;
             }
 
+            /** Возвращает параметры запроса источника по умолчанию. */
             @Override
             public Map<String, String> defaultParameters() {
                 return new LinkedHashMap<>(defaults);
             }
 
+            /** Извлекает полезные данные из JSON-ответа внешнего API. */
             @Override
             public com.fasterxml.jackson.databind.JsonNode extractData(com.fasterxml.jackson.databind.JsonNode response) {
                 return response.path(responseField);

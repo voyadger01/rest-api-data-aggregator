@@ -7,6 +7,7 @@ import org.springframework.boot.SpringApplication;
 import static org.mockito.Mockito.mockStatic;
 
 class MainTest {
+    /** Проверяет передачу запуска приложения Spring Boot. */
     @Test
     void delegatesApplicationStartupToSpringBoot() {
         String[] arguments = {"--spring.main.web-application-type=none"};

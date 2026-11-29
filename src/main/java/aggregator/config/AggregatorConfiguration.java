@@ -2,10 +2,9 @@ package aggregator.config;
 
 import aggregator.DataAggregator;
 import aggregator.http.HttpClientService;
+import aggregator.http.HttpTransport;
 import aggregator.source.ApiSource;
-import aggregator.storage.CsvStorage;
 import aggregator.storage.DataStorage;
-import aggregator.storage.JsonStorage;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -21,12 +20,14 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 
 @Configuration
 public class AggregatorConfiguration {
+    /** Создаёт и настраивает Jackson ObjectMapper для приложения. */
     @Bean
     ObjectMapper objectMapper() {
         return new ObjectMapper().registerModule(new JavaTimeModule())
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     }
 
+    /** Формирует реестр обнаруженных источников API и проверяет уникальность их имён. */
     @Bean
     Map<String, ApiSource> apiSources(List<ApiSource> sources) {
         Map<String, ApiSource> registry = new LinkedHashMap<>();
@@ -42,25 +43,40 @@ public class AggregatorConfiguration {
         return Map.copyOf(registry);
     }
 
+    /** Создаёт реализацию HTTP-транспорта на базе JDK HttpClient. */
     @Bean
     HttpClientService httpClientService() {
         return new HttpClientService();
     }
 
+    /** Создаёт агрегатор и передаёт ему необходимые зависимости. */
     @Bean
     DataAggregator dataAggregator(
             @Qualifier("apiSources") Map<String, ApiSource> apiSources,
-            HttpClientService client,
+            HttpTransport client,
             ObjectMapper mapper
     ) {
         return new DataAggregator(apiSources, client, mapper);
     }
 
+    /** Формирует реестр обнаруженных хранилищ по их ключам формата. */
     @Bean
-    Map<String, DataStorage> dataStorages(ObjectMapper mapper) {
-        return Map.of("json", new JsonStorage(mapper), "csv", new CsvStorage(mapper));
+    Map<String, DataStorage> dataStorages(List<DataStorage> implementations) {
+        Map<String, DataStorage> registry = new LinkedHashMap<>();
+        for (DataStorage storage : implementations) {
+            String declaredFormat = storage.format();
+            if (declaredFormat == null || declaredFormat.isBlank()) {
+                throw new IllegalStateException("Ключ формата хранилища не может быть пустым");
+            }
+            String format = declaredFormat.trim().toLowerCase(Locale.ROOT);
+            if (registry.putIfAbsent(format, storage) != null) {
+                throw new IllegalStateException("Повторяющийся формат хранилища: " + format);
+            }
+        }
+        return Map.copyOf(registry);
     }
 
+    /** Создаёт пул потоков и настраивает его завершение. */
     @Bean(destroyMethod = "shutdown")
     ScheduledThreadPoolExecutor pollingExecutor(PollingProperties properties) {
         ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(Math.max(1, properties.getN()));

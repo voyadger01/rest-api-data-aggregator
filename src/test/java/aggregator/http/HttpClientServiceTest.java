@@ -24,6 +24,7 @@ class HttpClientServiceTest {
     private HttpResponse<String> response;
     private HttpClientService service;
 
+    /** Подготавливает HTTP-сервер и клиент для тестовых запросов. */
     @BeforeEach
     void setUp() {
         client = mock(HttpClient.class);
@@ -31,6 +32,7 @@ class HttpClientServiceTest {
         service = new HttpClientService(client);
     }
 
+    /** Проверяет HTTP GET-запрос, заголовки и возврат тела ответа. */
     @Test
     void sendsGetRequestWithHeadersAndReturnsResponseBody() throws Exception {
         URI uri = URI.create("https://example.test/data?city=Tirana");
@@ -51,6 +53,7 @@ class HttpClientServiceTest {
         assertEquals(20, request.timeout().orElseThrow().toSeconds());
     }
 
+    /** Проверяет преобразование неуспешного HTTP-статуса в IOException. */
     @Test
     void throwsIOExceptionWhenServerReturnsNonSuccessfulStatus() throws Exception {
         URI uri = URI.create("https://example.test/missing");
@@ -64,6 +67,7 @@ class HttpClientServiceTest {
         assertTrue(exception.getMessage().contains("not found"));
     }
 
+    /** Проверяет передачу IOException от HTTP-клиента. */
     @Test
     void propagatesIOExceptionWhenHttpClientFails() throws Exception {
         URI uri = URI.create("https://example.test/unavailable");
@@ -75,6 +79,7 @@ class HttpClientServiceTest {
         assertEquals("connection failed", exception.getMessage());
     }
 
+    /** Проверяет передачу InterruptedException при прерывании запроса. */
     @Test
     void propagatesInterruptedExceptionWhenRequestIsInterrupted() throws Exception {
         URI uri = URI.create("https://example.test/interrupted");

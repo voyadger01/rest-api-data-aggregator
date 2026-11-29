@@ -28,6 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class PollingControllerTest {
+    /** Проверяет запуск опроса при отсутствии тела REST-запроса. */
     @Test
     void startsPollingWithDefaultRequestWhenBodyIsMissing() throws Exception {
         PollingScheduler scheduler = mock(PollingScheduler.class);
@@ -42,6 +43,7 @@ class PollingControllerTest {
         verify(scheduler).start(new PollingStartRequest(null, null, null, null, null, null));
     }
 
+    /** Проверяет передачу указанных параметров в планировщик. */
     @Test
     void passesExplicitOverridesToScheduler() throws Exception {
         PollingScheduler scheduler = mock(PollingScheduler.class);
@@ -81,6 +83,7 @@ class PollingControllerTest {
         ));
     }
 
+    /** Проверяет преобразование повторного запуска в HTTP 409. */
     @Test
     void mapsAlreadyRunningToConflict() throws Exception {
         PollingScheduler scheduler = mock(PollingScheduler.class);
@@ -92,6 +95,21 @@ class PollingControllerTest {
                 .andExpect(status().isConflict());
     }
 
+    /** Проверяет преобразование неверных параметров в HTTP 400. */
+    @Test
+    void mapsInvalidPollingParametersToBadRequest() throws Exception {
+        PollingScheduler scheduler = mock(PollingScheduler.class);
+        doThrow(new IllegalArgumentException("n должен быть положительным числом"))
+                .when(scheduler).start(any());
+
+        mvc(scheduler).perform(post("/polling/start")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"n\":0}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("n должен быть положительным числом"));
+    }
+
+    /** Проверяет преобразование некорректного JSON в HTTP 400. */
     @Test
     void mapsMalformedJsonToBadRequest() throws Exception {
         mvc(mock(PollingScheduler.class)).perform(post("/polling/start")
@@ -100,6 +118,7 @@ class PollingControllerTest {
                 .andExpect(status().isBadRequest());
     }
 
+    /** Проверяет остановку опроса и возврат обновлённого статуса. */
     @Test
     void stopsPollingAndReturnsUpdatedStatus() throws Exception {
         PollingScheduler scheduler = mock(PollingScheduler.class);
@@ -112,6 +131,7 @@ class PollingControllerTest {
         verify(scheduler).stop();
     }
 
+    /** Проверяет преобразование остановки неактивного опроса в HTTP 409. */
     @Test
     void mapsStopWithoutActivePollingToConflict() throws Exception {
         PollingScheduler scheduler = mock(PollingScheduler.class);
@@ -121,6 +141,7 @@ class PollingControllerTest {
                 .andExpect(status().isConflict());
     }
 
+    /** Проверяет REST-эндпоинт получения статуса опроса. */
     @Test
     void exposesStatus() throws Exception {
         PollingScheduler scheduler = mock(PollingScheduler.class);
@@ -133,6 +154,7 @@ class PollingControllerTest {
                 .andExpect(jsonPath("$.t").value(30));
     }
 
+    /** Проверяет получение записей и передачу фильтра по источнику. */
     @Test
     void returnsDataAndForwardsOptionalSourceFilter() throws Exception {
         PollingScheduler scheduler = mock(PollingScheduler.class);
@@ -142,11 +164,12 @@ class PollingControllerTest {
         mvc(scheduler).perform(get("/data").param("source", "weather"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].source").value("weather"))
-                .andExpect(jsonPath("$[0].node").value("sunny"));
+                .andExpect(jsonPath("$[0].payload").value("sunny"));
 
         verify(scheduler).readData("weather");
     }
 
+    /** Проверяет преобразование ошибки хранилища в HTTP 500. */
     @Test
     void mapsStorageErrorsToInternalServerError() throws Exception {
         PollingScheduler scheduler = mock(PollingScheduler.class);
@@ -157,6 +180,7 @@ class PollingControllerTest {
                 .andExpect(jsonPath("$.error").value("file unavailable"));
     }
 
+    /** Проверяет резервное сообщение обработчика при IOException без текста. */
     @Test
     void exceptionHandlerUsesFallbackWhenIOExceptionHasNoMessage() {
         ApiExceptionHandler handler = new ApiExceptionHandler();
@@ -168,6 +192,7 @@ class PollingControllerTest {
         assertEquals("Ошибка чтения файла", response.getBody().get("error"));
     }
 
+    /** Создаёт MockMvc для проверки REST-контроллера. */
     private MockMvc mvc(PollingScheduler scheduler) {
         return MockMvcBuilders.standaloneSetup(new PollingController(scheduler))
                 .setControllerAdvice(new ApiExceptionHandler())

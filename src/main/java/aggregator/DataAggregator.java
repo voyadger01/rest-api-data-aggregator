@@ -1,6 +1,6 @@
 package aggregator;
 
-import aggregator.http.HttpClientService;
+import aggregator.http.HttpTransport;
 import aggregator.model.ApiRecord;
 import aggregator.source.ApiSource;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -20,10 +20,10 @@ import java.util.stream.Collectors;
 
 public class DataAggregator {
     private final Map<String, ApiSource> sources;
-    private final HttpClientService httpClient;
+    private final HttpTransport httpClient;
     private final ObjectMapper mapper;
 
-    public DataAggregator(Map<String, ApiSource> sources, HttpClientService httpClient, ObjectMapper mapper) {
+    public DataAggregator(Map<String, ApiSource> sources, HttpTransport httpClient, ObjectMapper mapper) {
         this.sources = sources.values().stream()
                 .collect(Collectors.toUnmodifiableMap(
                         source -> source.name().toLowerCase(Locale.ROOT),
@@ -33,6 +33,7 @@ public class DataAggregator {
         this.mapper = Objects.requireNonNull(mapper);
     }
 
+    /** Запрашивает данные у выбранных API и преобразует ответы в единую модель. */
     public List<ApiRecord> collect(List<String> sourceNames, Map<String, Map<String, String>> overrides)
             throws IOException, InterruptedException {
         Objects.requireNonNull(sourceNames);
@@ -61,6 +62,7 @@ public class DataAggregator {
         return records;
     }
 
+    /** Возвращает отсортированный список зарегистрированных источников API. */
     public List<String> sourceNames() {
         return sources.keySet().stream().sorted().toList();
     }

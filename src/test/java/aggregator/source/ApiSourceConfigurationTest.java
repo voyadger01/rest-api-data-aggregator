@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ApiSourceConfigurationTest {
     private final ObjectMapper mapper = new ObjectMapper();
 
+    /** Проверяет URL, параметры и состав ответа JSONPlaceholder Users. */
     @Test
     void jsonPlaceholderReturnsFullUserProfileAndFiltersByUsername() throws Exception {
         JsonPlaceholderUsersSource source = new JsonPlaceholderUsersSource();
@@ -47,6 +48,7 @@ class ApiSourceConfigurationTest {
         assertTrue(user.path("address").path("geo").isObject());
     }
 
+    /** Проверяет URL и структуру ответа DummyJSON Comments. */
     @Test
     void dummyJsonReturnsFullCommentsWithNestedUserAndSortingParameters() throws Exception {
         DummyJsonCommentsSource source = new DummyJsonCommentsSource();
@@ -84,6 +86,7 @@ class ApiSourceConfigurationTest {
         assertFalse(source.defaultParameters().containsKey("limit"));
     }
 
+    /** Проверяет параметры запроса текущих погодных показателей. */
     @Test
     void weatherRequestsCurrentMeasurements() {
         OpenMeteoSource source = new OpenMeteoSource();
@@ -92,6 +95,7 @@ class ApiSourceConfigurationTest {
         assertFalse(source.defaultParameters().containsKey("hourly"));
     }
 
+    /** Проверяет кодирование query-параметров и URL без пустой строки запроса. */
     @Test
     void encodesQueryParametersAndOmitsQuestionMarkForEmptyParameters() {
         ApiSource source = new OpenMeteoSource();
@@ -107,6 +111,7 @@ class ApiSourceConfigurationTest {
         );
     }
 
+    /** Проверяет извлечение данных каждым источником API. */
     @Test
     void sourceExtractorsReturnTheExpectedResponseNode() throws Exception {
         JsonNode response = mapper.readTree("{\"data\":{\"value\":1}}");

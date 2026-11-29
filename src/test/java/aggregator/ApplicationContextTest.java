@@ -30,6 +30,7 @@ class ApplicationContextTest {
     @Qualifier("dataStorages")
     private Map<String, DataStorage> dataStorages;
 
+    /** Проверяет обнаружение источников и загрузку минимум двух наборов параметров для каждого API. */
     @Test
     void discoversApiSourcesAndLoadsAtLeastTwoParameterSetsPerApi() {
         assertTrue(apiSources.size() >= 3);
@@ -42,6 +43,7 @@ class ApplicationContextTest {
         properties.getSources().values().forEach(parameterSets -> assertTrue(parameterSets.size() >= 2));
     }
 
+    /** Проверяет создание основных сервисов и регистрацию хранилищ. */
     @Test
     void createsAllApplicationServicesAndStorageFormats() {
         assertNotNull(aggregator);

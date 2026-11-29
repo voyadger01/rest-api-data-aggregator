@@ -1,4 +1,3 @@
-
 package aggregator.web;
 
 import aggregator.model.ApiRecord;
@@ -23,6 +22,7 @@ public class PollingController {
         this.scheduler = scheduler;
     }
 
+    /** Проверяет план и запускает периодические задачи опроса. */
     @PostMapping("/polling/start")
     public PollingStatus start(
             @RequestBody(required = false) PollingStartRequest request) {
@@ -34,17 +34,20 @@ public class PollingController {
         return scheduler.status();
     }
 
+    /** Останавливает текущий опрос и ожидает завершения активных задач. */
     @PostMapping("/polling/stop")
     public PollingStatus stop() {
         scheduler.stop();
         return scheduler.status();
     }
 
+    /** Возвращает текущее состояние планировщика и параметры запуска. */
     @GetMapping("/polling/status")
     public PollingStatus status() {
         return scheduler.status();
     }
 
+    /** Возвращает сохранённые записи с необязательной фильтрацией по источнику. */
     @GetMapping("/data")
     public List<ApiRecord> data(
             @RequestParam(required = false) String source) throws IOException {

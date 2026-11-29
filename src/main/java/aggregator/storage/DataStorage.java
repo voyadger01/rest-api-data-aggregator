@@ -7,7 +7,13 @@ import java.nio.file.Path;
 import java.util.List;
 
 public interface DataStorage {
-    void save(List<ApiRecord> records, Path path, boolean append) throws IOException;
 
+    /** Возвращает ключ формата, по которому регистрируется хранилище. */
+    String format();
+
+    /** Сохраняет записи в файл с учётом выбранного режима записи. */
+    void save(List<ApiRecord> records, Path path, WriteMode mode) throws IOException;
+
+    /** Загружает записи из указанного файла. */
     List<ApiRecord> load(Path path) throws IOException;
 }

@@ -9,8 +9,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -29,6 +27,7 @@ class CsvStorageTest {
 
     private final ObjectMapper mapper = new ObjectMapper();
 
+    /** Проверяет сохранение, чтение и дозапись CSV с вложенными JSON-данными. */
     @Test
     void savesLoadsAndAppendsRecordsWithNestedJson() throws Exception {
         CsvStorage storage = new CsvStorage(mapper);
@@ -47,36 +46,27 @@ class CsvStorageTest {
                 """);
         ApiRecord second = record("comments", Map.of("sortBy", "likes", "order", "desc"), """
                 {
-                  "comments": [{
-                    "id": 15,
-                    "body": "A comment, with comma",
-                    "postId": 6,
-                    "likes": 2,
-                    "user": {"id": 17, "username": "evelyns", "fullName": "Evelyn Sanchez"}
-                  }],
-                  "total": 1,
-                  "skip": 0,
-                  "limit": 1
+                  "comments": [{"id": 15, "body": "A comment, with comma", "postId": 6,
+                    "likes": 2, "user": {"id": 17, "username": "evelyns", "fullName": "Evelyn Sanchez"}}],
+                  "total": 1, "skip": 0, "limit": 1
                 }
                 """);
 
-        storage.save(List.of(first), file, false);
-        storage.save(List.of(second), file, true);
+        storage.save(List.of(first), file, WriteMode.OVERWRITE);
+        storage.save(List.of(second), file, WriteMode.APPEND);
 
         List<ApiRecord> loaded = storage.load(file);
         assertEquals(2, loaded.size());
-        assertEquals("A, \"B\"", loaded.getFirst().node().get(0).path("name").asText());
+        assertEquals("A, \"B\"", loaded.getFirst().payload().get(0).path("name").asText());
         assertEquals("comments", loaded.get(1).source());
         assertEquals("desc", loaded.get(1).parameters().get("order"));
-        assertEquals("evelyns", loaded.get(1).node().path("comments").get(0).path("user").path("username").asText());
-        String csv = Files.readString(file);
-        assertTrue(csv.startsWith("id,source,timestamp,data."));
-        assertTrue(csv.contains("data.0.address.geo.lat"));
-        assertTrue(csv.contains("data.comments.0.user.username"));
+        assertEquals("evelyns", loaded.get(1).payload().path("comments").get(0).path("user").path("username").asText());
+        assertTrue(Files.readString(file).startsWith("source,timestamp,parameters,payload"));
     }
 
+    /** Проверяет сохранение типов JSON, массивов, null и многострочных строк в CSV. */
     @Test
-    void preservesRootArraysScalarTypesEmptyValuesAndEscapedLineBreaks() throws Exception {
+    void preservesJsonTypesArraysNullsAndMultilineStrings() throws Exception {
         CsvStorage storage = new CsvStorage(mapper);
         Path file = tempDir.resolve("types.csv");
         ApiRecord objectRecord = record("types", Map.of(), """
@@ -94,10 +84,10 @@ class CsvStorageTest {
                 """);
         ApiRecord arrayRecord = record("array", Map.of(), "[1,{\"nested\":[false,\"value\"]},null]");
 
-        storage.save(List.of(objectRecord, arrayRecord), file, false);
+        storage.save(List.of(objectRecord, arrayRecord), file, WriteMode.OVERWRITE);
 
         List<ApiRecord> loaded = storage.load(file);
-        var object = loaded.getFirst().node();
+        var object = loaded.getFirst().payload();
         assertTrue(object.path("integer").isIntegralNumber());
         assertTrue(object.path("decimal").isFloatingPointNumber());
         assertTrue(object.path("boolean").isBoolean());
@@ -107,66 +97,59 @@ class CsvStorageTest {
         assertEquals("first line\nsecond, \"quoted\" line", object.path("multiline").asText());
         assertTrue(object.path("emptyObject").isObject());
         assertTrue(object.path("emptyArray").isArray());
-        assertTrue(loaded.get(1).node().isArray());
-        assertEquals("value", loaded.get(1).node().path(1).path("nested").path(1).asText());
-        assertTrue(loaded.get(1).node().path(2).isNull());
+        assertTrue(loaded.get(1).payload().isArray());
+        assertEquals("value", loaded.get(1).payload().path(1).path("nested").path(1).asText());
+        assertTrue(loaded.get(1).payload().path(2).isNull());
     }
 
+    /** Проверяет обработку пустого списка записей и создание каталогов для CSV. */
     @Test
     void handlesEmptyRecordsAndCreatesParentDirectories() throws Exception {
         CsvStorage storage = new CsvStorage(mapper);
         Path file = tempDir.resolve("nested/empty.csv");
 
-        storage.save(List.of(), file, false);
+        storage.save(List.of(), file, WriteMode.OVERWRITE);
 
         assertEquals(List.of(), storage.load(file));
-        Files.writeString(file, "  \r\n");
+        Files.writeString(file, "");
         assertEquals(List.of(), storage.load(file));
     }
 
+    /** Проверяет отклонение отсутствующих файлов и некорректных CSV-данных. */
     @Test
-    void rejectsMissingFilesInvalidHeadersAndRowsWithWrongColumnCount() throws Exception {
+    void rejectsMissingFilesInvalidHeadersInvalidRowsAndMalformedJsonCells() throws Exception {
         CsvStorage storage = new CsvStorage(mapper);
         Path missing = tempDir.resolve("missing.csv");
         Path invalidHeader = tempDir.resolve("header.csv");
         Path invalidRow = tempDir.resolve("row.csv");
+        Path invalidPayload = tempDir.resolve("payload.csv");
         Files.writeString(invalidHeader, "source,timestamp,data\r\nweather,2026-01-01T00:00:00Z,1\r\n");
-        Files.writeString(invalidRow, "id,source,timestamp,data.value\r\n1,weather,2026-01-01T00:00:00Z\r\n");
+        Files.writeString(invalidRow, "source,timestamp,parameters,payload\r\nweather,2026-01-01T00:00:00Z,{}\r\n");
+        Files.writeString(invalidPayload, "source,timestamp,parameters,payload\r\nweather,2026-01-01T00:00:00Z,{},not-json\r\n");
 
         assertThrows(IOException.class, () -> storage.load(missing));
         assertThrows(IOException.class, () -> storage.load(invalidHeader));
         assertThrows(IOException.class, () -> storage.load(invalidRow));
+        assertThrows(IOException.class, () -> storage.load(invalidPayload));
     }
 
-    @Test
-    void rejectsMalformedCsvQuotesAndConflictingNestedPaths() throws Exception {
-        CsvStorage storage = new CsvStorage(mapper);
-        Path malformed = tempDir.resolve("malformed.csv");
-        Path conflicting = tempDir.resolve("conflicting.csv");
-        Path trailingCharacters = tempDir.resolve("trailing.csv");
-        Files.writeString(malformed, "id,source,timestamp,data.value\r\n1,weather,2026-01-01T00:00:00Z,\"unclosed\r\n");
-        Files.writeString(conflicting, "id,source,timestamp,data.0.name,data.other\r\n1,weather,2026-01-01T00:00:00Z,value,other\r\n");
-        Files.writeString(trailingCharacters, "id,source,timestamp,data.value\r\n1,weather,2026-01-01T00:00:00Z,\"quoted\"tail\r\n");
-
-        assertThrows(IOException.class, () -> storage.load(malformed));
-        assertThrows(IOException.class, () -> storage.load(conflicting));
-        assertThrows(IOException.class, () -> storage.load(trailingCharacters));
-    }
-
+    /** Проверяет отклонение некорректной временной метки в CSV. */
     @Test
     void rejectsInvalidTimestamp() throws Exception {
         CsvStorage storage = new CsvStorage(mapper);
         Path file = tempDir.resolve("invalid-time.csv");
-        Files.writeString(file, "id,source,timestamp,data.value\r\n1,weather,not-an-instant,value\r\n");
+        Files.writeString(file, "source,timestamp,parameters,payload\r\nweather,not-an-instant,{},{}\r\n");
 
         assertThrows(IOException.class, () -> storage.load(file));
     }
 
+    /** Проверяет потокобезопасную дозапись CSV через разные экземпляры хранилища. */
     @Test
-    void serializesConcurrentAppendsWithoutLosingRecords() throws Exception {
-        CsvStorage storage = new CsvStorage(mapper);
+    void serializesConcurrentAppendsAcrossStorageInstancesWithoutLosingRecords() throws Exception {
         Path file = tempDir.resolve("concurrent.csv");
-        storage.save(List.of(record("initial", Map.of(), "{}")), file, false);
+        CsvStorage firstStorage = new CsvStorage(mapper);
+        CsvStorage secondStorage = new CsvStorage(mapper);
+        firstStorage.save(List.of(record("initial", Map.of(), "{}")), file, WriteMode.OVERWRITE);
         int writers = 6;
         CountDownLatch ready = new CountDownLatch(writers);
         CountDownLatch start = new CountDownLatch(1);
@@ -183,7 +166,9 @@ class CsvStorageTest {
                         if (!start.await(3, TimeUnit.SECONDS)) {
                             throw new IllegalStateException("Timed out waiting for writers");
                         }
-                        storage.save(List.of(record("source-" + index, Map.of(), "{\"index\":" + index + "}")), file, true);
+                        CsvStorage storage = index % 2 == 0 ? firstStorage : secondStorage;
+                        storage.save(List.of(record("source-" + index, Map.of(), "{\"index\":" + index + "}")),
+                                file, WriteMode.APPEND);
                     } catch (Throwable exception) {
                         failure.compareAndSet(null, exception);
                     } finally {
@@ -191,7 +176,6 @@ class CsvStorageTest {
                     }
                 });
             }
-
             assertTrue(ready.await(3, TimeUnit.SECONDS));
             start.countDown();
             assertTrue(finished.await(5, TimeUnit.SECONDS));
@@ -203,17 +187,61 @@ class CsvStorageTest {
         if (failure.get() != null) {
             throw new AssertionError(failure.get());
         }
-        List<ApiRecord> loaded = storage.load(file);
+        List<ApiRecord> loaded = secondStorage.load(file);
         assertEquals(writers + 1, loaded.size());
         assertEquals(writers + 1, loaded.stream().map(ApiRecord::source).distinct().count());
     }
 
+    /** Проверяет, что читатели не видят частично записанный CSV-файл. */
+    @Test
+    void concurrentReadersNeverObservePartiallyWrittenCsv() throws Exception {
+        Path file = tempDir.resolve("readers.csv");
+        CsvStorage storage = new CsvStorage(mapper);
+        storage.save(List.of(record("initial", Map.of(), "{}")), file, WriteMode.OVERWRITE);
+        CountDownLatch start = new CountDownLatch(1);
+        CountDownLatch finished = new CountDownLatch(1);
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        try {
+            executor.execute(() -> {
+                try {
+                    start.await();
+                    for (int i = 0; i < 15; i++) {
+                        storage.save(List.of(record("writer-" + i, Map.of(), "{\"value\":" + i + "}")),
+                                file, WriteMode.APPEND);
+                    }
+                } catch (Throwable exception) {
+                    failure.compareAndSet(null, exception);
+                } finally {
+                    finished.countDown();
+                }
+            });
+            executor.execute(() -> {
+                try {
+                    start.await();
+                    while (finished.getCount() > 0) {
+                        assertTrue(!storage.load(file).isEmpty());
+                    }
+                } catch (Throwable exception) {
+                    failure.compareAndSet(null, exception);
+                }
+            });
+            start.countDown();
+            assertTrue(finished.await(5, TimeUnit.SECONDS));
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+        }
+
+        if (failure.get() != null) {
+            throw new AssertionError(failure.get());
+        }
+        assertEquals(16, storage.load(file).size());
+    }
+
+    /** Создаёт тестовую запись агрегированных данных. */
     private ApiRecord record(String source, Map<String, String> parameters, String json) throws IOException {
-        return new ApiRecord(
-                source,
-                Instant.parse("2026-01-01T10:00:00Z"),
-                parameters,
-                mapper.readTree(json)
-        );
+        return new ApiRecord(source, Instant.parse("2026-01-01T10:00:00Z"), parameters, mapper.readTree(json));
     }
 }

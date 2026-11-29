@@ -1,4 +1,3 @@
-
 package aggregator.web;
 
 import org.springframework.http.HttpStatus;
@@ -13,12 +12,24 @@ import java.util.Map;
 @RestControllerAdvice
 public class ApiExceptionHandler {
 
+    /** Преобразует некорректное тело запроса в HTTP 400. */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, String>> handleMalformedRequest() {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(Map.of("error", "Некорректный JSON в теле запроса"));
     }
 
+    /** Преобразует ошибку валидации параметров в HTTP 400. */
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<Map<String, String>> handleIllegalArgument(
+            IllegalArgumentException exception) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(Map.of("error", exception.getMessage() == null
+                        ? "Некорректные параметры запроса"
+                        : exception.getMessage()));
+    }
+
+    /** Преобразует конфликт состояния приложения в HTTP 409. */
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<Map<String, String>> handleIllegalState(
             IllegalStateException exception) {
@@ -28,6 +39,7 @@ public class ApiExceptionHandler {
                         : exception.getMessage()));
     }
 
+    /** Преобразует ошибку файлового ввода-вывода в HTTP 500. */
     @ExceptionHandler(IOException.class)
     public ResponseEntity<Map<String, String>> handleIOException(
             IOException exception) {

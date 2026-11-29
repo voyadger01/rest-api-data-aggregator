@@ -6,7 +6,7 @@ aggregator:
     n: 3
     t: 30
     format: json
-    file: src/main/resources/results.json
+    file: data/results.json
     append: true
     sources:
       weather:

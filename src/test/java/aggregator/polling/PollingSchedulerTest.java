@@ -4,6 +4,7 @@ import aggregator.DataAggregator;
 import aggregator.config.PollingProperties;
 import aggregator.model.ApiRecord;
 import aggregator.storage.DataStorage;
+import aggregator.storage.WriteMode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import org.junit.jupiter.api.Test;
 
@@ -33,6 +34,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class PollingSchedulerTest {
+    /** Проверяет запуск настроенных задач и корректное завершение активной работы. */
     @Test
     void startsConfiguredTasksAndStopsWithoutLosingRunningWork() throws Exception {
         DataAggregator aggregator = mockAggregator();
@@ -43,7 +45,7 @@ class PollingSchedulerTest {
         doAnswer(_ -> {
             saved.countDown();
             return null;
-        }).when(storage).save(anyList(), any(Path.class), anyBoolean());
+        }).when(storage).save(anyList(), any(Path.class), any(WriteMode.class));
         PollingScheduler scheduler = scheduler(aggregator, storage, properties(), executor);
 
         try {
@@ -60,12 +62,13 @@ class PollingSchedulerTest {
             assertTrue(scheduler.status().running());
             scheduler.stop();
             assertFalse(scheduler.status().running());
-            verify(storage, times(2)).save(anyList(), any(Path.class), anyBoolean());
+            verify(storage, times(2)).save(anyList(), any(Path.class), any(WriteMode.class));
         } finally {
             executor.shutdownNow();
         }
     }
 
+    /** Проверяет запрет повторного запуска до завершения предыдущего опроса. */
     @Test
     void rejectsSecondStartUntilFirstRunHasStopped() {
         DataAggregator aggregator = mockAggregator();
@@ -85,6 +88,37 @@ class PollingSchedulerTest {
         }
     }
 
+    /** Проверяет сообщение об ошибке с динамическим списком зарегистрированных форматов. */
+    @Test
+    void reportsRegisteredFormatsWhenRequestedFormatIsUnknown() {
+        PollingProperties properties = properties();
+        Map<String, DataStorage> storages = Map.of("json", mock(DataStorage.class), "csv", mock(DataStorage.class));
+        PollingPlanFactory factory = new PollingPlanFactory(mockAggregator(), storages, properties);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () -> factory.create(
+                new PollingStartRequest(null, null, "xml", null, null, null)
+        ));
+
+        assertTrue(exception.getMessage().contains("json, csv"));
+    }
+
+
+    /** Проверяет поддержку нового формата через регистрацию реализации хранилища. */
+    @Test
+    void acceptsAdditionalStorageFormatWithoutChangingPlanFactory() {
+        PollingProperties properties = properties();
+        PollingPlanFactory factory = new PollingPlanFactory(
+                mockAggregator(),
+                Map.of("yaml", mock(DataStorage.class)),
+                properties
+        );
+
+        PollingPlan plan = factory.create(new PollingStartRequest(null, null, " YAML ", null, null, null));
+
+        assertEquals("yaml", plan.format());
+    }
+
+    /** Проверяет отклонение конфигурации без источников. */
     @Test
     void rejectsAnEmptySourceConfiguration() {
         PollingProperties properties = properties();
@@ -102,7 +136,7 @@ class PollingSchedulerTest {
         }
     }
 
-
+    /** Проверяет замену параметров только явно переопределённых источников. */
     @Test
     void replacesOnlySourcesExplicitlyOverriddenByTheStartRequest() throws Exception {
         DataAggregator aggregator = mockAggregator();
@@ -149,6 +183,7 @@ class PollingSchedulerTest {
         }
     }
 
+    /** Проверяет ограничение параллелизма и переход на дозапись после первого успешного сохранения. */
     @Test
     void respectsConcurrencyLimitAndUsesAppendOnlyAfterFirstSuccessfulWrite() throws Exception {
         DataAggregator aggregator = mockAggregator();
@@ -160,7 +195,7 @@ class PollingSchedulerTest {
         CountDownLatch allRecordsSaved = new CountDownLatch(5);
         AtomicInteger active = new AtomicInteger();
         AtomicInteger maximumActive = new AtomicInteger();
-        List<Boolean> appendValues = Collections.synchronizedList(new ArrayList<>());
+        List<WriteMode> writeModes = Collections.synchronizedList(new ArrayList<>());
         when(aggregator.collect(anyList(), anyMap())).thenAnswer(_ -> {
             int current = active.incrementAndGet();
             maximumActive.accumulateAndGet(current, Math::max);
@@ -174,10 +209,10 @@ class PollingSchedulerTest {
             }
         });
         doAnswer(invocation -> {
-            appendValues.add(invocation.getArgument(2));
+            writeModes.add(invocation.getArgument(2));
             allRecordsSaved.countDown();
             return null;
-        }).when(storage).save(anyList(), any(Path.class), anyBoolean());
+        }).when(storage).save(anyList(), any(Path.class), any(WriteMode.class));
         PollingScheduler scheduler = scheduler(aggregator, storage, properties(), executor);
 
         try {
@@ -203,9 +238,9 @@ class PollingSchedulerTest {
             assertTrue(allRecordsSaved.await(3, TimeUnit.SECONDS));
             scheduler.stop();
 
-            assertEquals(5, appendValues.size());
-            assertFalse(appendValues.getFirst());
-            assertEquals(4, appendValues.stream().filter(Boolean::booleanValue).count());
+            assertEquals(5, writeModes.size());
+            assertEquals(WriteMode.OVERWRITE, writeModes.getFirst());
+            assertEquals(4, writeModes.stream().filter(mode -> mode == WriteMode.APPEND).count());
             assertEquals(2, maximumActive.get());
         } finally {
             releaseTasks.countDown();
@@ -213,6 +248,7 @@ class PollingSchedulerTest {
         }
     }
 
+    /** Проверяет интервал между повторными запусками каждой задачи. */
     @Test
     void repeatsEachTaskOnlyAfterItsConfiguredFixedDelay() throws Exception {
         DataAggregator aggregator = mockAggregator();
@@ -247,6 +283,7 @@ class PollingSchedulerTest {
         }
     }
 
+    /** Проверяет ожидание активных задач при остановке и запрет параллельного перезапуска. */
     @Test
     void stopWaitsForAlreadyRunningTasksAndBlocksAConcurrentRestart() throws Exception {
         DataAggregator aggregator = mockAggregator();
@@ -297,6 +334,7 @@ class PollingSchedulerTest {
         }
     }
 
+    /** Проверяет продолжение расписания после ошибки внешнего API. */
     @Test
     void continuesSchedulingAfterAnApiFailure() throws Exception {
         DataAggregator aggregator = mockAggregator();
@@ -313,7 +351,7 @@ class PollingSchedulerTest {
         doAnswer(_ -> {
             successfulSave.countDown();
             return null;
-        }).when(storage).save(anyList(), any(Path.class), anyBoolean());
+        }).when(storage).save(anyList(), any(Path.class), any(WriteMode.class));
         PollingScheduler scheduler = scheduler(aggregator, storage, properties(), executor);
 
         try {
@@ -329,12 +367,13 @@ class PollingSchedulerTest {
             assertTrue(successfulSave.await(4, TimeUnit.SECONDS));
             scheduler.stop();
             assertTrue(attempts.get() >= 2);
-            verify(storage).save(anyList(), any(Path.class), anyBoolean());
+            verify(storage).save(anyList(), any(Path.class), any(WriteMode.class));
         } finally {
             executor.shutdownNow();
         }
     }
 
+    /** Проверяет повторную попытку записи без преждевременного перехода в режим дозаписи. */
     @Test
     void retriesFileWritesWithoutSwitchingToAppendBeforeTheFirstSuccessfulWrite() throws Exception {
         DataAggregator aggregator = mockAggregator();
@@ -342,16 +381,16 @@ class PollingSchedulerTest {
         ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1);
         AtomicInteger attempts = new AtomicInteger();
         CountDownLatch successfulSave = new CountDownLatch(1);
-        List<Boolean> appendValues = new CopyOnWriteArrayList<>();
+        List<WriteMode> writeModes = new CopyOnWriteArrayList<>();
         when(aggregator.collect(anyList(), anyMap())).thenReturn(List.of(record("weather")));
         doAnswer(invocation -> {
-            appendValues.add(invocation.getArgument(2));
+            writeModes.add(invocation.getArgument(2));
             if (attempts.getAndIncrement() == 0) {
                 throw new IOException("disk unavailable");
             }
             successfulSave.countDown();
             return null;
-        }).when(storage).save(anyList(), any(Path.class), anyBoolean());
+        }).when(storage).save(anyList(), any(Path.class), any(WriteMode.class));
         PollingScheduler scheduler = scheduler(aggregator, storage, properties(), executor);
 
         try {
@@ -367,13 +406,14 @@ class PollingSchedulerTest {
             assertTrue(successfulSave.await(4, TimeUnit.SECONDS));
             scheduler.stop();
 
-            assertEquals(List.of(false, false), appendValues);
-            verify(storage, times(2)).save(anyList(), any(Path.class), anyBoolean());
+            assertEquals(List.of(WriteMode.OVERWRITE, WriteMode.OVERWRITE), writeModes);
+            verify(storage, times(2)).save(anyList(), any(Path.class), any(WriteMode.class));
         } finally {
             executor.shutdownNow();
         }
     }
 
+    /** Проверяет восстановление состояния при отказе пула принять задачи. */
     @Test
     void resetsStateWhenExecutorRejectsScheduling() {
         DataAggregator aggregator = mockAggregator();
@@ -390,6 +430,7 @@ class PollingSchedulerTest {
         assertEquals(0, scheduler.status().tasks());
     }
 
+    /** Проверяет чтение всех записей и фильтрацию по источнику. */
     @Test
     void readsAllRecordsOrFiltersBySource() throws Exception {
         DataAggregator aggregator = mockAggregator();
@@ -409,7 +450,7 @@ class PollingSchedulerTest {
         }
     }
 
-
+    /** Проверяет остановку опроса при закрытии приложения и повторный вызов shutdown. */
     @Test
     void shutsDownRunningPollingAndIsIdempotentWhenCalledAgain() throws Exception {
         DataAggregator aggregator = mockAggregator();
@@ -420,7 +461,7 @@ class PollingSchedulerTest {
         doAnswer(_ -> {
             saved.countDown();
             return null;
-        }).when(storage).save(anyList(), any(Path.class), anyBoolean());
+        }).when(storage).save(anyList(), any(Path.class), any(WriteMode.class));
         PollingScheduler scheduler = scheduler(aggregator, storage, properties(), executor);
 
         try {
@@ -444,6 +485,7 @@ class PollingSchedulerTest {
         }
     }
 
+    /** Проверяет отклонение остановки, если опрос не запущен. */
     @Test
     void rejectsStopWhenPollingIsNotRunning() {
         ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1);
@@ -456,25 +498,36 @@ class PollingSchedulerTest {
         }
     }
 
+    /** Создаёт тестовый агрегатор с заданными ответами и поведением. */
     private DataAggregator mockAggregator() {
         DataAggregator aggregator = mock(DataAggregator.class);
         when(aggregator.sourceNames()).thenReturn(List.of("weather", "users", "comments"));
         return aggregator;
     }
 
+    /** Создаёт тестовый планировщик с подменёнными зависимостями. */
     private PollingScheduler scheduler(
             DataAggregator aggregator,
             DataStorage storage,
             PollingProperties properties,
             ScheduledThreadPoolExecutor executor
     ) {
-        return new PollingScheduler(aggregator, Map.of("json", storage, "csv", mock(DataStorage.class)), properties, executor);
+        Map<String, DataStorage> storages = Map.of("json", storage, "csv", mock(DataStorage.class));
+        return new PollingScheduler(
+                new PollingPlanFactory(aggregator, storages, properties),
+                new PollingTaskRunner(aggregator, storages),
+                storages,
+                properties,
+                executor
+        );
     }
 
+    /** Создаёт тестовую запись агрегированных данных. */
     private ApiRecord record(String source) {
         return new ApiRecord(source, Instant.now(), Map.of(), TextNode.valueOf("ok"));
     }
 
+    /** Создаёт тестовую конфигурацию планировщика. */
     private PollingProperties properties() {
         PollingProperties properties = new PollingProperties();
         properties.setN(2);

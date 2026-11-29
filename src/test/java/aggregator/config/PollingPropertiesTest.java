@@ -8,6 +8,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PollingPropertiesTest {
+    /** Проверяет сохранение и чтение всех параметров конфигурации. */
     @Test
     void storesAllConfigurationValues() {
         PollingProperties properties = new PollingProperties();
