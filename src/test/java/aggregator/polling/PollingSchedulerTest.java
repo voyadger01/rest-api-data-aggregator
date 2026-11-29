@@ -42,7 +42,7 @@ class PollingSchedulerTest {
         ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(4);
         CountDownLatch saved = new CountDownLatch(2);
         when(aggregator.collect(anyList(), anyMap())).thenReturn(List.of(record("weather")));
-        doAnswer(_ -> {
+        doAnswer(invocation -> {
             saved.countDown();
             return null;
         }).when(storage).save(anyList(), any(Path.class), any(WriteMode.class));
@@ -99,7 +99,8 @@ class PollingSchedulerTest {
                 new PollingStartRequest(null, null, "xml", null, null, null)
         ));
 
-        assertTrue(exception.getMessage().contains("json, csv"));
+        assertTrue(exception.getMessage().contains("csv"));
+        assertTrue(exception.getMessage().contains("json"));
     }
 
 

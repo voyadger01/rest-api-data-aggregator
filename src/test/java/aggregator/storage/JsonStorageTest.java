@@ -3,6 +3,7 @@ package aggregator.storage;
 import aggregator.model.ApiRecord;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -175,7 +176,7 @@ class JsonStorageTest {
 
         storage.save(List.of(record), file, WriteMode.OVERWRITE);
 
-        var exposedPayload = record.payload();
+        ObjectNode exposedPayload = (ObjectNode) record.payload();
         exposedPayload.put("value", "mutated-after-access");
         assertEquals("before", storage.load(file).getFirst().payload().path("value").asText());
     }

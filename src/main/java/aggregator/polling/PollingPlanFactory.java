@@ -4,6 +4,7 @@ import aggregator.DataAggregator;
 import aggregator.config.PollingProperties;
 import aggregator.storage.DataStorage;
 import aggregator.storage.WriteMode;
+import jakarta.annotation.Nonnull;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
@@ -144,19 +145,25 @@ public class PollingPlanFactory {
                     if (parameters == null) {
                         throw new IllegalArgumentException("Набор параметров API не может быть null");
                     }
-                    Map<String, String> copiedParameters = new LinkedHashMap<>();
-                    for (Map.Entry<String, String> parameter : parameters.entrySet()) {
-                        if (parameter.getKey() == null || parameter.getKey().isBlank()
-                                || parameter.getValue() == null || parameter.getValue().isBlank()) {
-                            throw new IllegalArgumentException("Параметры API должны иметь непустые ключи и значения");
-                        }
-                        copiedParameters.put(parameter.getKey(), parameter.getValue());
-                    }
+                    Map<String, String> copiedParameters = createCopiedParameters(parameters);
                     copiedSets.add(Collections.unmodifiableMap(copiedParameters));
                 }
                 snapshot = List.copyOf(copiedSets);
             }
             target.put(normalizedName, snapshot);
         });
+    }
+
+    @Nonnull
+    private static Map<String, String> createCopiedParameters(Map<String, String> parameters) {
+        Map<String, String> copiedParameters = new LinkedHashMap<>();
+        for (Map.Entry<String, String> parameter : parameters.entrySet()) {
+            if (parameter.getKey() == null || parameter.getKey().isBlank()
+                    || parameter.getValue() == null || parameter.getValue().isBlank()) {
+                throw new IllegalArgumentException("Параметры API должны иметь непустые ключи и значения");
+            }
+            copiedParameters.put(parameter.getKey(), parameter.getValue());
+        }
+        return copiedParameters;
     }
 }
