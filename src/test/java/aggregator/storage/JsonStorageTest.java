@@ -129,32 +129,33 @@ class JsonStorageTest {
         CountDownLatch start = new CountDownLatch(1);
         CountDownLatch finished = new CountDownLatch(writers);
         AtomicReference<Throwable> failure = new AtomicReference<>();
-        ExecutorService executor = Executors.newFixedThreadPool(writers);
+        try (ExecutorService executor = Executors.newFixedThreadPool(writers)) {
 
-        try {
-            for (int i = 0; i < writers; i++) {
-                int index = i;
-                executor.execute(() -> {
-                    ready.countDown();
-                    try {
-                        if (!start.await(3, TimeUnit.SECONDS)) {
-                            throw new IllegalStateException("Timed out waiting for writers");
+            try {
+                for (int i = 0; i < writers; i++) {
+                    int index = i;
+                    executor.execute(() -> {
+                        ready.countDown();
+                        try {
+                            if (!start.await(3, TimeUnit.SECONDS)) {
+                                throw new IllegalStateException("Timed out waiting for writers");
+                            }
+                            storage.save(List.of(record("source-" + index, "{\"index\":" + index + "}")), file, WriteMode.APPEND);
+                        } catch (Throwable exception) {
+                            failure.compareAndSet(null, exception);
+                        } finally {
+                            finished.countDown();
                         }
-                        storage.save(List.of(record("source-" + index, "{\"index\":" + index + "}")), file, WriteMode.APPEND);
-                    } catch (Throwable exception) {
-                        failure.compareAndSet(null, exception);
-                    } finally {
-                        finished.countDown();
-                    }
-                });
-            }
+                    });
+                }
 
-            assertTrue(ready.await(3, TimeUnit.SECONDS));
-            start.countDown();
-            assertTrue(finished.await(5, TimeUnit.SECONDS));
-        } finally {
-            start.countDown();
-            executor.shutdownNow();
+                assertTrue(ready.await(3, TimeUnit.SECONDS));
+                start.countDown();
+                assertTrue(finished.await(5, TimeUnit.SECONDS));
+            } finally {
+                start.countDown();
+                executor.shutdownNow();
+            }
         }
 
         if (failure.get() != null) {
@@ -193,33 +194,34 @@ class JsonStorageTest {
         CountDownLatch start = new CountDownLatch(1);
         CountDownLatch finished = new CountDownLatch(writers);
         AtomicReference<Throwable> failure = new AtomicReference<>();
-        ExecutorService executor = Executors.newFixedThreadPool(writers);
+        try (ExecutorService executor = Executors.newFixedThreadPool(writers)) {
 
-        try {
-            for (int i = 0; i < writers; i++) {
-                int index = i;
-                executor.execute(() -> {
-                    ready.countDown();
-                    try {
-                        if (!start.await(3, TimeUnit.SECONDS)) {
-                            throw new IllegalStateException("Timed out waiting for writers");
+            try {
+                for (int i = 0; i < writers; i++) {
+                    int index = i;
+                    executor.execute(() -> {
+                        ready.countDown();
+                        try {
+                            if (!start.await(3, TimeUnit.SECONDS)) {
+                                throw new IllegalStateException("Timed out waiting for writers");
+                            }
+                            JsonStorage storage = index % 2 == 0 ? firstStorage : secondStorage;
+                            storage.save(List.of(record("cross-" + index, "{\"index\":" + index + "}")),
+                                    file, WriteMode.APPEND);
+                        } catch (Throwable exception) {
+                            failure.compareAndSet(null, exception);
+                        } finally {
+                            finished.countDown();
                         }
-                        JsonStorage storage = index % 2 == 0 ? firstStorage : secondStorage;
-                        storage.save(List.of(record("cross-" + index, "{\"index\":" + index + "}")),
-                                file, WriteMode.APPEND);
-                    } catch (Throwable exception) {
-                        failure.compareAndSet(null, exception);
-                    } finally {
-                        finished.countDown();
-                    }
-                });
+                    });
+                }
+                assertTrue(ready.await(3, TimeUnit.SECONDS));
+                start.countDown();
+                assertTrue(finished.await(5, TimeUnit.SECONDS));
+            } finally {
+                start.countDown();
+                executor.shutdownNow();
             }
-            assertTrue(ready.await(3, TimeUnit.SECONDS));
-            start.countDown();
-            assertTrue(finished.await(5, TimeUnit.SECONDS));
-        } finally {
-            start.countDown();
-            executor.shutdownNow();
         }
 
         if (failure.get() != null) {

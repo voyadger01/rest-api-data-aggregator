@@ -25,6 +25,7 @@ class HttpClientServiceTest {
     private HttpClientService service;
 
     /** Подготавливает HTTP-сервер и клиент для тестовых запросов. */
+    @SuppressWarnings("unchecked")
     @BeforeEach
     void setUp() {
         client = mock(HttpClient.class);

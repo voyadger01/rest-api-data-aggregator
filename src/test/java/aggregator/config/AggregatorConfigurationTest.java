@@ -11,7 +11,6 @@ import aggregator.model.ApiRecord;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.nio.file.Path;
 
 import java.util.List;
@@ -132,12 +131,12 @@ class AggregatorConfigurationTest {
 
             /** Сохраняет записи в файл с учётом выбранного режима записи. */
             @Override
-            public void save(List<ApiRecord> records, Path path, aggregator.storage.WriteMode mode) throws IOException {
+            public void save(List<ApiRecord> records, Path path, aggregator.storage.WriteMode mode) {
             }
 
             /** Загружает записи из указанного файла. */
             @Override
-            public List<ApiRecord> load(Path path) throws IOException {
+            public List<ApiRecord> load(Path path) {
                 return List.of();
             }
         };
@@ -167,12 +166,13 @@ class AggregatorConfigurationTest {
         PollingProperties properties = new PollingProperties();
         properties.setN(4);
 
-        ScheduledThreadPoolExecutor executor = configuration.pollingExecutor(properties);
+        try (ScheduledThreadPoolExecutor executor = configuration.pollingExecutor(properties)) {
 
-        assertEquals(4, executor.getCorePoolSize());
-        assertTrue(executor.getRemoveOnCancelPolicy());
-        assertFalse(executor.getExecuteExistingDelayedTasksAfterShutdownPolicy());
-        assertFalse(executor.getContinueExistingPeriodicTasksAfterShutdownPolicy());
-        executor.shutdownNow();
+            assertEquals(4, executor.getCorePoolSize());
+            assertTrue(executor.getRemoveOnCancelPolicy());
+            assertFalse(executor.getExecuteExistingDelayedTasksAfterShutdownPolicy());
+            assertFalse(executor.getContinueExistingPeriodicTasksAfterShutdownPolicy());
+            executor.shutdownNow();
+        }
     }
 }

@@ -17,7 +17,7 @@ public record ApiRecord(
         if (source == null || source.isBlank()) {
             throw new IllegalArgumentException("source не может быть пустым");
         }
-        fetchedAt = Objects.requireNonNull(fetchedAt, "fetchedAt must not be null");
+        Objects.requireNonNull(fetchedAt, "fetchedAt must not be null");
         parameters = Map.copyOf(Objects.requireNonNull(parameters, "parameters must not be null"));
         payload = Objects.requireNonNull(payload, "payload must not be null").deepCopy();
     }

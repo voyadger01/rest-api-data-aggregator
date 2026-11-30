@@ -17,9 +17,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class CsvStorageTest {
     @TempDir
@@ -35,7 +33,7 @@ class CsvStorageTest {
         ApiRecord first = record("users", Map.of("username", "Bret"), """
                 [{
                   "id": 1,
-                  "name": "A, \\\"B\\\"",
+                  "name": "A, \\"B\\"",
                   "username": "Bret",
                   "email": "a@example.test",
                   "address": {"city": "Gwenborough", "geo": {"lat": "-37.3159", "lng": "81.1496"}},
@@ -77,7 +75,7 @@ class CsvStorageTest {
                   "nothing": null,
                   "textNumber": "12",
                   "emptyText": "",
-                  "multiline": "first line\\nsecond, \\\"quoted\\\" line",
+                  "multiline": "first line\\nsecond, \\"quoted\\" line",
                   "emptyObject": {},
                   "emptyArray": []
                 }
@@ -155,33 +153,34 @@ class CsvStorageTest {
         CountDownLatch start = new CountDownLatch(1);
         CountDownLatch finished = new CountDownLatch(writers);
         AtomicReference<Throwable> failure = new AtomicReference<>();
-        ExecutorService executor = Executors.newFixedThreadPool(writers);
+        try (ExecutorService executor = Executors.newFixedThreadPool(writers)) {
 
-        try {
-            for (int i = 0; i < writers; i++) {
-                int index = i;
-                executor.execute(() -> {
-                    ready.countDown();
-                    try {
-                        if (!start.await(3, TimeUnit.SECONDS)) {
-                            throw new IllegalStateException("Timed out waiting for writers");
+            try {
+                for (int i = 0; i < writers; i++) {
+                    int index = i;
+                    executor.execute(() -> {
+                        ready.countDown();
+                        try {
+                            if (!start.await(3, TimeUnit.SECONDS)) {
+                                throw new IllegalStateException("Timed out waiting for writers");
+                            }
+                            CsvStorage storage = index % 2 == 0 ? firstStorage : secondStorage;
+                            storage.save(List.of(record("source-" + index, Map.of(), "{\"index\":" + index + "}")),
+                                    file, WriteMode.APPEND);
+                        } catch (Throwable exception) {
+                            failure.compareAndSet(null, exception);
+                        } finally {
+                            finished.countDown();
                         }
-                        CsvStorage storage = index % 2 == 0 ? firstStorage : secondStorage;
-                        storage.save(List.of(record("source-" + index, Map.of(), "{\"index\":" + index + "}")),
-                                file, WriteMode.APPEND);
-                    } catch (Throwable exception) {
-                        failure.compareAndSet(null, exception);
-                    } finally {
-                        finished.countDown();
-                    }
-                });
+                    });
+                }
+                assertTrue(ready.await(3, TimeUnit.SECONDS));
+                start.countDown();
+                assertTrue(finished.await(5, TimeUnit.SECONDS));
+            } finally {
+                start.countDown();
+                executor.shutdownNow();
             }
-            assertTrue(ready.await(3, TimeUnit.SECONDS));
-            start.countDown();
-            assertTrue(finished.await(5, TimeUnit.SECONDS));
-        } finally {
-            start.countDown();
-            executor.shutdownNow();
         }
 
         if (failure.get() != null) {
@@ -201,37 +200,38 @@ class CsvStorageTest {
         CountDownLatch start = new CountDownLatch(1);
         CountDownLatch finished = new CountDownLatch(1);
         AtomicReference<Throwable> failure = new AtomicReference<>();
-        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
 
-        try {
-            executor.execute(() -> {
-                try {
-                    start.await();
-                    for (int i = 0; i < 15; i++) {
-                        storage.save(List.of(record("writer-" + i, Map.of(), "{\"value\":" + i + "}")),
-                                file, WriteMode.APPEND);
+            try {
+                executor.execute(() -> {
+                    try {
+                        start.await();
+                        for (int i = 0; i < 15; i++) {
+                            storage.save(List.of(record("writer-" + i, Map.of(), "{\"value\":" + i + "}")),
+                                    file, WriteMode.APPEND);
+                        }
+                    } catch (Throwable exception) {
+                        failure.compareAndSet(null, exception);
+                    } finally {
+                        finished.countDown();
                     }
-                } catch (Throwable exception) {
-                    failure.compareAndSet(null, exception);
-                } finally {
-                    finished.countDown();
-                }
-            });
-            executor.execute(() -> {
-                try {
-                    start.await();
-                    while (finished.getCount() > 0) {
-                        assertTrue(!storage.load(file).isEmpty());
+                });
+                executor.execute(() -> {
+                    try {
+                        start.await();
+                        while (finished.getCount() > 0) {
+                            assertFalse(storage.load(file).isEmpty());
+                        }
+                    } catch (Throwable exception) {
+                        failure.compareAndSet(null, exception);
                     }
-                } catch (Throwable exception) {
-                    failure.compareAndSet(null, exception);
-                }
-            });
-            start.countDown();
-            assertTrue(finished.await(5, TimeUnit.SECONDS));
-        } finally {
-            start.countDown();
-            executor.shutdownNow();
+                });
+                start.countDown();
+                assertTrue(finished.await(5, TimeUnit.SECONDS));
+            } finally {
+                start.countDown();
+                executor.shutdownNow();
+            }
         }
 
         if (failure.get() != null) {

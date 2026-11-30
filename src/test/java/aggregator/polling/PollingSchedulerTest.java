@@ -42,7 +42,7 @@ class PollingSchedulerTest {
         ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(4);
         CountDownLatch saved = new CountDownLatch(2);
         when(aggregator.collect(anyList(), anyMap())).thenReturn(List.of(record("weather")));
-        doAnswer(invocation -> {
+        doAnswer(_ -> {
             saved.countDown();
             return null;
         }).when(storage).save(anyList(), any(Path.class), any(WriteMode.class));
@@ -438,14 +438,15 @@ class PollingSchedulerTest {
         DataStorage storage = mock(DataStorage.class);
         ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1);
         List<ApiRecord> records = List.of(record("weather"), record("users"));
-        when(storage.load(Path.of("build/default.json"))).thenReturn(records);
+        Path path = Path.of("build/default.json");
+        when(storage.load(path)).thenReturn(records);
         PollingScheduler scheduler = scheduler(aggregator, storage, properties(), executor);
 
         try {
             assertEquals(records, scheduler.readData(null));
             assertEquals(List.of(records.getFirst()), scheduler.readData("WEATHER"));
             assertEquals(records, scheduler.readData(" "));
-            verify(storage, times(3)).load(Path.of("build/default.json"));
+            verify(storage, times(3)).load(path);
         } finally {
             executor.shutdownNow();
         }

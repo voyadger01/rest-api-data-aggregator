@@ -22,8 +22,8 @@ public record PollingPlan(
         if (format.isBlank()) {
             throw new IllegalArgumentException("Формат хранилища не может быть пустым");
         }
-        file = Objects.requireNonNull(file, "file must not be null");
-        initialWriteMode = Objects.requireNonNull(initialWriteMode, "initialWriteMode must not be null");
+        Objects.requireNonNull(file, "file must not be null");
+        Objects.requireNonNull(initialWriteMode, "initialWriteMode must not be null");
         tasks = List.copyOf(Objects.requireNonNull(tasks, "tasks must not be null"));
         if (tasks.isEmpty()) {
             throw new IllegalArgumentException("Не задано ни одной задачи опроса");
