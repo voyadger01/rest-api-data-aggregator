@@ -12,9 +12,6 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 final class StorageFileLocks {
     private static final ConcurrentMap<Path, ReentrantReadWriteLock> LOCKS = new ConcurrentHashMap<>();
 
-    private StorageFileLocks() {
-    }
-
     /** Возвращает общую блокировку для нормализованного пути файла. */
     static ReentrantReadWriteLock lockFor(Path path) {
         return LOCKS.computeIfAbsent(normalize(path), ignored -> new ReentrantReadWriteLock());

@@ -6,7 +6,6 @@ import aggregator.storage.DataStorage;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -41,7 +40,7 @@ public class PollingScheduler {
     public PollingScheduler(
             PollingPlanFactory planFactory,
             PollingTaskRunner taskRunner,
-            @Qualifier("dataStorages") Map<String, DataStorage> storages,
+            Map<String, DataStorage> storages,
             PollingProperties defaults,
             ScheduledThreadPoolExecutor executor
     ) {

@@ -24,7 +24,7 @@ public class PollingTaskRunner {
 
     public PollingTaskRunner(
             DataAggregator aggregator,
-            @Qualifier("dataStorages") Map<String, DataStorage> storages
+            Map<String, DataStorage> storages
     ) {
         this.aggregator = Objects.requireNonNull(aggregator);
         this.storages = Map.copyOf(storages);

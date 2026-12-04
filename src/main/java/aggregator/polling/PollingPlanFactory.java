@@ -52,16 +52,6 @@ public class PollingPlanFactory {
                 ? defaults.isAppend()
                 : effectiveRequest.append();
 
-        if (maxConcurrency < 1) {
-            throw new IllegalArgumentException("n должен быть положительным числом");
-        }
-        if (intervalSeconds < 1) {
-            throw new IllegalArgumentException("t должен быть положительным числом секунд");
-        }
-        if (requestedFile == null || requestedFile.isBlank()) {
-            throw new IllegalArgumentException("Путь к файлу не может быть пустым");
-        }
-
         String format = normalizeFormat(requestedFormat);
         if (!storages.containsKey(format)) {
             String availableFormats = storages.keySet().stream().sorted()
